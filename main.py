@@ -22,7 +22,6 @@ lower-highs to a reclaim. $66 is the next clean round level above it.
 """
 
 import os
-import sys
 
 # --- Call construction -------------------------------------------------------
 
@@ -42,13 +41,44 @@ CALL = (
 DEFAULT_OUTPUT = "/output/entry.txt"
 
 
+# --- Validation -------------------------------------------------------------
+# The bounty requires exactly one sentence, 1-160 chars, naming the exact
+# target, the day, and the squeeze trigger levels. Catch a broken call here
+# (before writing anything) instead of shipping a bad entry file.
+
+REQUIRED_ANCHORS = (TARGET_LEVEL, DAY, TODAYS_HIGH, SEVEN_DAY_MIDPOINT,
+                    "perp")
+
+
+def validate_call(text: str) -> str:
+    """Return the call if it is a valid single-sentence entry, else fail.
+
+    Raises SystemExit with a clear message naming the exact violation.
+    """
+    if not (1 <= len(text) <= 160):
+        raise SystemExit(
+            f"error: call is {len(text)} chars, outside the 1-160 gate")
+    # Exactly one sentence: a single sentence-ending period. Decimal points
+    # inside price anchors ($63.27, $63.85) are not sentence ends, so only
+    # periods that are NOT flanked by digits on both sides count.
+    sentence_ends = sum(
+        1 for i, ch in enumerate(text)
+        if ch == "." and not (
+            i > 0 and text[i - 1].isdigit()
+            and i + 1 < len(text) and text[i + 1].isdigit()))
+    if sentence_ends != 1 or not text.endswith("."):
+        raise SystemExit(
+            "error: call must be exactly one sentence ending in a period")
+    missing = [a for a in REQUIRED_ANCHORS if a not in text]
+    if missing:
+        raise SystemExit(
+            f"error: call is missing required anchor(s): {', '.join(missing)}")
+    return text
+
+
 def main() -> int:
     output_path = os.environ.get("ENTRY_OUTPUT", DEFAULT_OUTPUT)
-    text = CALL.strip()
-    if not (1 <= len(text) <= 160) or not text.strip():
-        print(f"error: call is {len(text)} chars, outside the 1-160 gate",
-              file=sys.stderr)
-        return 1
+    text = validate_call(CALL.strip())
     os.makedirs(os.path.dirname(output_path) or ".", exist_ok=True)
     with open(output_path, "w", encoding="utf-8") as f:
         f.write(text)
